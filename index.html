@@ -1,0 +1,373 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>地雷グリコ</title>
+<style>
+  * { box-sizing: border-box }
+  body { margin: 0 auto; max-width: 1040px; padding: 16px; font: 1rem/1.6 system-ui,sans-serif; color: #f5f4eb; background: #101b17 }
+  h1, h2, p { margin: 0 0 .7em }
+  h1 { color: #f1ca72 }
+  section { background: #1b2d24; padding: 16px; border: 1px solid #496355; border-radius: 12px; margin-bottom: 12px }
+  .layout { display: grid; gap: 12px; align-items: start }
+  .grid { display: grid; grid-template-columns: repeat(5,minmax(0,1fr)); gap: 5px; margin: 12px 0 }
+  button, .cell { background: #30483a; color: inherit; border: 1px solid #6a8576; border-radius: 8px; min-height: 44px; padding: 4px; font: inherit; text-align: center }
+  button { cursor: pointer; padding-inline: 9px }
+  button:disabled { opacity: .55; cursor: default }
+  button[aria-pressed="true"], .primary { background: #f1ca72; color: #20180a; font-weight: bold }
+  button:focus-visible { outline: 3px solid #a6efda }
+  .cell { display: grid; place-content: center; font-variant-numeric: tabular-nums; padding: 2px }
+  .cell small { font-size: .7rem }
+  .players { display: flex; flex-wrap: wrap; gap: 8px }
+  .players > * { flex: 1 }
+  .score { padding: 8px; border: 1px solid #6a8576; border-radius: 8px; margin-bottom: 10px }
+  .actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px }
+  .turn { font-size: 1.3rem; font-weight: bold; color: #f1ca72; margin-top: 4px }
+  /* 右上のルールボタンとルール画面 */
+  h1 { padding-right: 76px }
+  .rules-btn { position: absolute; top: 12px; right: 12px; z-index: 10; width: 60px; min-height: 60px; padding: 4px;
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; line-height: 1;
+    background: #1b2d24; color: #f1ca72; border: 2px solid #f1ca72; border-radius: 10px }
+  .rules-btn .q { font-size: 2rem; font-weight: bold }
+  .rules-btn .label { font-size: .7rem }
+  dialog { width: min(560px, 92vw); background: #1b2d24; color: #f5f4eb; border: 1px solid #496355; border-radius: 12px; padding: 20px }
+  dialog::backdrop { background: rgba(0, 0, 0, .6) }
+  .p1 { color: #f1ca72 }
+  .p2 { color: #a6efda }
+  .cell { position: relative }
+  /* 1歩ごとにコマが小さく跳ねる */
+  .hop { display: inline-block; animation: hop .28s ease-out }
+  @keyframes hop { 0% { transform: translateY(0) } 40% { transform: translateY(-8px) } 100% { transform: translateY(0) } }
+  /* 相手の地雷：爆発 */
+  .boom { animation: boom 1s ease-out; z-index: 2 }
+  .boom::after { content: "💥"; position: absolute; inset: 0; display: grid; place-content: center;
+    font-size: 1.8rem; pointer-events: none; animation: blast 1s ease-out forwards }
+  @keyframes boom {
+    0% { background: #fff3b0; transform: scale(1) }
+    15% { background: #ff7a1a; transform: scale(1.25) rotate(-4deg) }
+    30% { background: #d62f1f; transform: scale(1.1) rotate(4deg) }
+    45% { transform: scale(1.15) rotate(-2deg) }
+    100% { background: #30483a; transform: scale(1) }
+  }
+  @keyframes blast { 0% { transform: scale(.3); opacity: 1 } 50% { transform: scale(1.8); opacity: 1 } 100% { transform: scale(2.4); opacity: 0 } }
+  .shake { animation: shake .4s ease-in-out }
+  @keyframes shake { 0%, 100% { transform: translateX(0) } 20% { transform: translateX(-6px) } 40% { transform: translateX(6px) } 60% { transform: translateX(-4px) } 80% { transform: translateX(4px) } }
+  /* 自分の地雷：しかけたプレイヤーの色で点滅 */
+  .blink { --c: #f1ca72; animation: blink 1s linear }
+  .blink.b2 { --c: #a6efda }
+  @keyframes blink {
+    0%, 33%, 66%, 100% { background: var(--c); color: #20180a }
+    16%, 50%, 83% { background: #30483a; color: #f5f4eb }
+  }
+  /* 公開された自分の地雷：しかけたプレイヤーの色で塗ったまま残す */
+  .cell.mine1 { background: #f1ca72; border-color: #f1ca72; color: #20180a }
+  .cell.mine2 { background: #a6efda; border-color: #a6efda; color: #20180a }
+  /* 色付きマスの上でもコマ（1P/2P）が見えるよう、暗い下地を付ける */
+  .cell.mine1 .p1, .cell.mine1 .p2, .cell.mine2 .p1, .cell.mine2 .p2 {
+    background: #101b17; border-radius: 4px; padding: 0 3px }
+  /* 縦一列の階段マップ */
+  .range { font-size: .85rem; color: #b9c9bf; margin-bottom: 8px }
+  .stairs { display: flex; flex-direction: column; gap: 4px; margin: 8px 0 12px }
+  .cell.stair { display: flex; align-items: center; gap: 10px; width: 70%; min-height: 44px;
+    padding: 4px 12px; text-align: left }
+  .cell.stair .num { min-width: 2.2em; font-weight: bold }
+  .cell.stair small { font-size: .85rem }
+  .cell.stair.compact { min-height: 28px; padding-block: 1px }
+  @media (min-width: 480px) { .grid { grid-template-columns: repeat(8,minmax(0,1fr)) } }
+  @media (min-width: 800px) { .layout { grid-template-columns: 1fr 1.4fr } }
+</style>
+</head>
+<body>
+<h1>石段トラップ</h1>
+<button type="button" class="rules-btn" id="rules-open" aria-haspopup="dialog"><span class="q" aria-hidden="true">?</span><span class="label">ルール</span></button>
+<main id="app"></main>
+<dialog id="rules" aria-labelledby="rules-title">
+  <h2 id="rules-title">ルール</h2>
+  <p>2人で端末を交代し、1〜45段目に地雷を3つずつ置きます。対面でじゃんけんをして、勝った人と手を入力します。グーは3段、チョキとパーは6段進みます。</p>
+  <p>同じ手のあいこが5回連続したら、先行者を勝った人として、進みたい段数の手を選びます。同じ段なら先に着いた人が優先です。開始直後に2人とも0段なら、じゃんけんを続けます。</p>
+  <p>相手の地雷に着地すると地雷が消え、10段戻ります。0段が下限です。戻った先にも相手の地雷があれば、それも爆発してさらに10段戻ります（連鎖）。自分の地雷に止まると公開され、その段に残ります。46段目に着くか通り越せば勝ちです。</p>
+  <button type="button" class="primary" id="rules-close">閉じる</button>
+</dialog>
+<script>
+  "use strict";
+  // ルール画面の開閉（Escキーや外側クリックでも閉じる）
+  const rules = document.querySelector("#rules");
+  document.querySelector("#rules-open").addEventListener("click", () => rules.showModal());
+  document.querySelector("#rules-close").addEventListener("click", () => rules.close());
+  rules.addEventListener("click", event => { if (event.target === rules) rules.close(); });
+  const app = document.querySelector("#app");
+  const goal = 46;
+  const hands = [["グー", 3], ["チョキ", 6], ["パー", 6]];
+  const steps = Array.from({length: 47}, (_, index) => goal - index);
+  const STEP_MS = 300;   // 1歩の時間
+  const PAUSE_MS = 1000; // 地雷を踏んだときに止まる時間
+  const RANGE_MS = 120;  // 階段の表示を1段広げる／縮める時間
+  const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+  let stage, owner, picks, overlaps, draft, game, previous, selected;
+  // 移動アニメーション中だけ使う表示用の状態（null なら停止中）
+  let view = null;
+
+  function start() {
+    stage = "place";
+    owner = 0;
+    picks = [[], []];
+    overlaps = [];
+    draft = new Set();
+    game = previous = selected = view = null;
+    render();
+  }
+
+  function placement() {
+    const buttons = steps.map(step => {
+      if (step === 0 || step === goal) return '<span class="cell">' + step + '</span>';
+      const fixed = picks[owner].includes(step);
+      return '<button data-step="' + step + '" aria-pressed="' + draft.has(step) + '"' +
+        (fixed ? ' disabled' : '') + '>' + step + (fixed ? ' 固定' : '') + '</button>';
+    }).join("");
+    return '<section><h2>プレイヤー' + (owner + 1) + 'の地雷配置</h2>' +
+      '<p>本人だけが画面を見て、地雷を置く段を選んでください。</p>' +
+      '<div class="grid">' + buttons + '</div>' +
+      '<p role="status" id="count"></p><button class="primary" data-action="lock">確定して隠す</button></section>';
+  }
+
+  function updatePlacement() {
+    app.querySelector("#count").textContent = "選択済み " + draft.size + " / 3 段";
+    app.querySelector('[data-action="lock"]').disabled = draft.size !== 3;
+  }
+
+  function lockPlacement() {
+    if (draft.size !== 3) return;
+    picks[owner] = [...draft];
+    draft.clear();
+    if (owner === 0) {
+      owner = 1;
+      stage = "handoff";
+      return;
+    }
+    overlaps = picks[0].filter(step => picks[1].includes(step)).sort((a, b) => a - b);
+    if (overlaps.length) {
+      picks = picks.map(list => list.filter(step => !overlaps.includes(step)));
+      owner = 0;
+      stage = "overlap";
+      return;
+    }
+    const mines = picks.flatMap((list, player) => list.map(step => ({
+      step, player, state: "hidden"
+    })));
+    game = {players: [{step: 0, arrival: 0}, {step: 0, arrival: 0}], mines,
+      turn: 0, winner: null, note: ""};
+    picks = [[], []];
+    stage = "ready";
+  }
+
+  function move(handIndex) {
+    if (selected === null || game.winner !== null || view) return null;
+    const [hand, distance] = hands[handIndex];
+    previous = structuredClone(game);
+    const mover = selected;
+    const player = game.players[selected];
+    const from = player.step;
+    const landing = player.step + distance;
+    player.step = Math.min(landing, goal);
+    game.note = "プレイヤー" + (selected + 1) + "（" + hand + "）が" + player.step + "段目へ。";
+    // 止まった段に地雷があれば作動。相手の地雷なら10段下がり、下がった先でもまた判定する（連鎖）
+    const events = [];
+    const blasts = [];
+    while (true) {
+      const mine = game.mines.find(item => item.step === player.step && item.state !== "spent");
+      if (!mine) break;
+      events.push({step: player.step, owner: mine.player});
+      if (mine.player === mover) {
+        mine.state = "revealed";
+        game.note += " " + player.step + "段目で自分の地雷を公開しました。";
+        break;
+      }
+      mine.state = "spent";
+      blasts.push(player.step);
+      player.step = Math.max(0, player.step - 10);
+    }
+    if (blasts.length) {
+      game.note = blasts.join("段目、") + "段目で相手の地雷を踏み" +
+        (blasts.length > 1 ? "（" + blasts.length + "連続！）" : "") + "、" + player.step + "段目まで戻りました。" +
+        (events.length > blasts.length ? " さらに自分の地雷を公開しました。" : "");
+    }
+    player.arrival = ++game.turn;
+    if (landing >= goal) game.winner = selected;
+    selected = null;
+    return {mover, top: Math.min(landing, goal), events};
+  }
+
+  // 判定済みの結果を、1段ずつ表示していく
+  async function animate({mover, top, events}) {
+    const name = "プレイヤー" + (mover + 1);
+    view = {players: previous.players.map(p => ({...p})), mines: structuredClone(previous.mines),
+      mover, hop: false, effect: null, note: name + "が階段を上っています…",
+      range: visibleRange(previous.players)};
+    // 階段の表示範囲を1段ずつ目標の範囲に近づける（広げる・縮める）
+    const reshape = async ([toLow, toHigh]) => {
+      while (view.range[0] !== toLow || view.range[1] !== toHigh) {
+        view.range[0] += Math.sign(toLow - view.range[0]);
+        view.range[1] += Math.sign(toHigh - view.range[1]);
+        render();
+        await wait(RANGE_MS);
+      }
+    };
+    // コマが歩いている間は表示範囲を変えない
+    const walk = async to => {
+      const dir = to > view.players[mover].step ? 1 : -1;
+      view.hop = true;
+      while (view.players[mover].step !== to) {
+        view.players[mover].step += dir;
+        render();
+        await wait(STEP_MS);
+      }
+      view.hop = false;
+    };
+    await walk(top);
+    let blastCount = 0;
+    for (const {step, owner} of events) {
+      const own = owner === mover;
+      // その地雷だけを、コマが着いた時点で公開／消去する
+      view.mines.find(item => item.step === step).state = own ? "revealed" : "spent";
+      view.effect = {step, kind: own ? "own" : "boom", owner};
+      if (!own) blastCount++;
+      view.note = own ? step + "段目は自分の地雷でした。地雷を公開します。"
+        : "💥 " + step + "段目で相手の地雷が爆発！" + (blastCount > 1 ? "（" + blastCount + "連続）" : "");
+      render();
+      await wait(PAUSE_MS);
+      view.effect = null;
+      if (!own) {
+        const target = Math.max(0, step - 10);
+        // 戻り先が表示範囲より下なら、先に下へ階段を広げてから歩いて下がる
+        if (target < view.range[0]) await reshape([target, view.range[1]]);
+        view.note = name + "が10段下がっています…";
+        await walk(target);
+      }
+    }
+    // 移動が終わってから、新しい位置に合わせて階段の表示を1段ずつ変える
+    await reshape(visibleRange(view.players));
+    view = null;
+    render();
+  }
+
+  // 表示する段の範囲：後ろのプレイヤーの段 〜 前のプレイヤーの6段先（ゴールまで）
+  function visibleRange(players) {
+    const [a, b] = players.map(player => player.step);
+    return [Math.min(a, b), Math.min(goal, Math.max(a, b) + 6)];
+  }
+
+  function map() {
+    const players = view ? view.players : game.players;
+    const mines = view ? view.mines : game.mines;
+    const [low, high] = view ? view.range : visibleRange(players);
+    const span = Math.max(1, high - low);
+    const compact = high - low + 1 > 20 ? " compact" : "";
+    const rows = [];
+    for (let step = high; step >= low; step--) rows.push(step);
+    return rows.map(step => {
+      const badges = players.map((player, index) => player.step === step
+        ? '<span class="p' + (index + 1) + (view && view.hop && index === view.mover ? ' hop' : '') +
+          '">' + (index + 1) + 'P</span>' : "").filter(Boolean);
+      const mine = mines.find(item => item.step === step && item.state !== "hidden");
+      if (mine) badges.push(mine.state === "spent" ? "◇" : "◆");
+      if (step === goal) badges.push("ゴール");
+      if (step === 0) badges.push("開始");
+      const effect = view && view.effect && view.effect.step === step ? view.effect : null;
+      const cls = (effect ? (effect.kind === "boom" ? " boom" : " blink b" + (effect.owner + 1)) : "") +
+        (mine && mine.state === "revealed" ? " mine" + (mine.player + 1) : "");
+      // 上の段ほど右へずらして、階段の形に見せる
+      const shift = ((step - low) / span * 30).toFixed(1);
+      return '<div class="cell stair' + compact + cls + '" style="margin-left:' + shift + '%">' +
+        '<span class="num">' + step + '</span><small>' + badges.join(" ") + '</small></div>';
+    }).join("");
+  }
+
+  function play() {
+    const busy = view !== null;
+    const off = busy ? ' disabled' : '';
+    const players = busy ? view.players : game.players;
+    // じゃんけんの勝敗が決まった回数 game.turn を使い、今のターン番号を出す
+    const turnNumber = busy ? game.turn : game.turn + 1;
+    const turnText = "第" + turnNumber + "ターン";
+    const scores = players.map((player, index) =>
+      '<div class="score p' + (index + 1) + '">プレイヤー' + (index + 1) +
+      '<br><strong>' + player.step + '</strong> / 46段</div>').join("");
+    const controls = busy || game.winner === null
+      ? '<p class="turn">' + turnText + '</p><p>勝った人</p><div class="players">' +
+        players.map((_, index) => '<button data-winner="' + index + '" aria-pressed="' +
+          (selected === index) + '"' + off + '>プレイヤー' + (index + 1) + '</button>').join("") +
+        '</div><p style="margin-top:10px">勝った手</p><div class="players">' +
+        hands.map(([label, distance], index) => '<button data-hand="' + index + '"' +
+          (busy || selected === null ? ' disabled' : '') + '>' + label + ' +' + distance + '段</button>').join("") + '</div>'
+      : '<h2>プレイヤー' + (game.winner + 1) + 'の勝ち！</h2><p class="turn">第' + game.turn + 'ターンで決着</p>';
+    const boom = busy && view.effect && view.effect.kind === "boom";
+    const [low, high] = view ? view.range : visibleRange(players);
+    return '<div class="layout"><section><div class="players">' + scores + '</div>' + controls +
+      '<p role="status" style="margin-top:12px">' + (busy ? view.note : game.note) + '</p><div class="actions">' +
+      '<button data-action="undo"' + (previous && !busy ? '' : ' disabled') + '>直前の入力を取り消す</button>' +
+      '<button data-action="reset"' + off + '>新しい対戦</button></div></section>' +
+      '<section' + (boom ? ' class="shake"' : '') + '><h2>階段マップ</h2>' +
+      '<p class="range">表示中：' + low + '〜' + high + '段目（全' + goal + '段）</p><div class="stairs">' + map() +
+      '</div><small>◆ 公開された地雷（しかけた人の色）　◇ 消えた地雷</small></section></div>';
+  }
+
+  function render() {
+    const panel = (heading, note, action, label) => '<section><h2>' + heading + '</h2><p>' +
+      note + '</p><button class="primary" data-action="' + action + '">' + label + '</button></section>';
+    switch (stage) {
+      case "place": app.innerHTML = placement(); updatePlacement(); break;
+      case "handoff": app.innerHTML = panel("プレイヤー2に端末を渡す",
+        "前のプレイヤーの配置を隠しました。", "open", "プレイヤー2の入力を開く"); break;
+      case "overlap": app.innerHTML = panel("地雷の配置が重なりました",
+        "重なった段は " + overlaps.join("、") + " 段目です。その分を選び直します。1Pに端末を渡してください。",
+        "open", "プレイヤー1の入力を開く"); break;
+      case "ready": app.innerHTML = panel("準備完了", "ここからは2人で画面を見てください。",
+        "play", "対戦を始める"); break;
+      case "play": app.innerHTML = play(); break;
+    }
+  }
+
+  app.addEventListener("click", event => {
+    const button = event.target.closest("button");
+    if (!button || button.disabled || view) return;
+    const {step, action, winner, hand} = button.dataset;
+    if (step !== undefined) {
+      const number = Number(step);
+      if (draft.has(number)) draft.delete(number);
+      else if (draft.size < 3) draft.add(number);
+      button.setAttribute("aria-pressed", draft.has(number));
+      updatePlacement();
+      return;
+    }
+    if (winner !== undefined) {
+      selected = Number(winner);
+      app.querySelectorAll("button[data-winner]").forEach(item =>
+        item.setAttribute("aria-pressed", item === button));
+      app.querySelectorAll("button[data-hand]").forEach(item => item.disabled = false);
+      return;
+    }
+    if (hand !== undefined) {
+      const result = move(Number(hand));
+      if (result) animate(result);
+      return;
+    }
+    if (action === "lock") lockPlacement();
+    if (action === "open") { draft = new Set(picks[owner]); stage = "place"; }
+    if (action === "play") stage = "play";
+    if (action === "undo" && previous) {
+      game = previous;
+      previous = selected = null;
+      game.note = "直前の入力を取り消しました。";
+    }
+    if (action === "reset") {
+      if (game.winner !== null || confirm("現在の対戦を終了しますか？")) start();
+      return;
+    }
+    render();
+    if (stage !== "play") window.scrollTo(0, 0);
+  });
+  start();
+</script>
+</body>
+</html>
